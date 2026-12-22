@@ -1,0 +1,341 @@
+/* Njere — Genesis AI assistant widget for static portals.
+ * Branded only as Njere / Luminan Laboratories. No provider names are shown.
+ * Works for guests (public guide mode) and can hand real issues to support.
+ */
+(function () {
+  if (window.__njereWidgetLoaded) return;
+  window.__njereWidgetLoaded = true;
+
+  var isFile = window.location.protocol === 'file:';
+  var API = (window.GENESIS_AI_API || (isFile ? 'https://www.genesiszimbabwe.com/api/genesis-ai' : '/api/genesis-ai')).replace(/\/+$/, '');
+  var SUPPORT_API = API.replace(/\/genesis-ai$/, '') + '/inventory/support';
+  var LOGO = window.GENESIS_AI_LOGO || '/luminan-mark.png';
+
+  function detectContext() {
+    if (window.GENESIS_AI_CONTEXT) return window.GENESIS_AI_CONTEXT;
+    var h = (window.location.hostname || '').toLowerCase();
+    var p = (window.location.pathname || '').toLowerCase();
+    if (h.indexOf('supplier') === 0) return 'supplier_portal';
+    if (h.indexOf('internal') === 0) return 'internal_dashboard';
+    if (h.indexOf('order-relay') === 0 || h.indexOf('relay') === 0) return 'order_relay';
+    if (p.indexOf('/order-relay') === 0) return 'order_relay';
+    if (h.indexOf('pos.') === 0) return 'pos';
+    if (h.indexOf('manage.') === 0) return 'management';
+    return 'company_portal';
+  }
+  var CTX = detectContext();
+  var screenName = window.GENESIS_AI_SCREEN || document.title || '';
+  if (CTX === 'company_portal' && /genesis-zenith|chat\.html/i.test(window.location.pathname)) {
+    // standalone AI page still uses the public company-portal assistant
+    CTX = 'company_portal';
+  }
+
+  var SUGGESTIONS = {
+    company_portal: ['What is Genesis?', 'How much does it cost?', 'How do I register my business?', 'What features does it have?'],
+    supplier_portal: ['How do I register as a supplier?', 'How do I view purchase orders?', 'How do I update my catalog?', 'How do I contact support?'],
+    order_relay: ['How do I place an order?', 'What payment methods can I use?', 'How do I track my order?'],
+    internal_dashboard: ['What screens are in the Internal Dashboard?', 'How do I find a company?', 'How do I check system health?'],
+    management: ['How do I create a company account?', 'How do I log in?', 'What is Njere?', 'How do I add a product?'],
+    pos: ['How do I log in to the POS?', 'How do I process a sale?', 'How do I refund a sale?', 'What is Njere?'],
+  };
+  var DEFAULT_SUGGESTIONS = SUGGESTIONS[CTX] || SUGGESTIONS.company_portal;
+
+  var css = document.createElement('style');
+  css.textContent = `
+  .njere-fab{position:fixed;right:20px;bottom:20px;z-index:100000;display:flex;align-items:center;gap:7px;background:#0A1628;border:1px solid rgba(103,232,249,.65);border-radius:26px;padding:7px 14px 7px 8px;cursor:pointer;box-shadow:0 5px 22px rgba(103,232,249,.28);font-family:inherit;transition:transform .15s,box-shadow .15s}
+  .njere-fab:hover{transform:translateY(-2px);box-shadow:0 8px 28px rgba(103,232,249,.42)}
+  .njere-fab img{width:26px;height:26px;display:block;border-radius:50%}
+  .njere-fab span{color:#E2E8F0;font-size:13px;font-weight:800;letter-spacing:.3px}
+  .njere-shell{position:fixed;inset:0;z-index:100001;display:none;background:rgba(2,8,23,.55);font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif}
+  .njere-shell.open{display:flex;align-items:flex-end;justify-content:flex-end;padding:18px}
+  .njere-panel{width:min(420px,100%);height:min(680px,calc(100vh - 36px));background:#0A1628;border:1px solid #334155;border-radius:20px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.55);transform:translateY(12px);opacity:.96}
+  .njere-head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#1A2744;border-bottom:1px solid #334155}
+  .njere-head img{width:36px;height:36px;border-radius:50%;background:#0F172A}
+  .njere-title{color:#F1F5F9;font-size:15px;font-weight:800;line-height:1.1}
+  .njere-sub{color:#67E8F9;font-size:10.5px;margin-top:2px}
+  .njere-head-actions{margin-left:auto;display:flex;gap:6px}
+  .njere-hbtn{width:30px;height:30px;border-radius:50%;border:0;background:#0F172A;color:#CBD5E1;cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center}
+  .njere-hbtn:hover{background:#334155;color:#fff}
+  .njere-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#0A1628}
+  .njere-row{display:flex;gap:7px;align-items:flex-end;max-width:92%}
+  .njere-row.user{align-self:flex-end;flex-direction:row-reverse}
+  .njere-av{width:26px;height:26px;border-radius:50%;background:#2563EB;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 26px}
+  .njere-row.user .njere-av{background:#F59E0B;color:#0A1628}
+  .njere-bub{padding:10px 13px;border-radius:15px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+  .njere-row.ai .njere-bub{background:#1E293B;color:#F1F5F9;border:1px solid #334155;border-bottom-left-radius:4px}
+  .njere-row.user .njere-bub{background:#2563EB;color:#fff;border-bottom-right-radius:4px}
+  .njere-chips{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;background:#0A1628}
+  .njere-chip{border:1px solid #334155;background:#1E293B;color:#E2E8F0;border-radius:14px;padding:6px 11px;font-size:11px;font-weight:600;cursor:pointer;text-align:left}
+  .njere-chip:hover{border-color:#67E8F9;color:#A5F3FC}
+  .njere-typing{display:flex;gap:4px;padding:4px 2px}
+  .njere-typing i{width:6px;height:6px;border-radius:50%;background:#67E8F9;animation:njereDot 1.2s infinite}
+  .njere-typing i:nth-child(2){animation-delay:.18s}
+  .njere-typing i:nth-child(3){animation-delay:.36s}
+  @keyframes njereDot{0%,60%,100%{opacity:.25;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+  .njere-banner{background:rgba(245,158,11,.16);border-top:1px solid rgba(245,158,11,.3);color:#FDE68A;font-size:11px;font-weight:600;padding:7px 14px;text-align:center}
+  .njere-foot{padding:10px 12px 12px;background:#1A2744;border-top:1px solid #334155}
+  .njere-inputwrap{display:flex;align-items:flex-end;gap:6px;background:#0F172A;border:1px solid #334155;border-radius:20px;padding:4px 4px 4px 12px}
+  .njere-input{flex:1;background:transparent;border:0;outline:0;resize:none;color:#F1F5F9;font-size:13.5px;line-height:1.45;padding:8px 2px;max-height:96px;font-family:inherit}
+  .njere-input::placeholder{color:#64748B}
+  .njere-send{width:34px;height:34px;border-radius:50%;border:0;background:#2563EB;color:#fff;font-size:15px;cursor:pointer;flex:0 0 34px}
+  .njere-send:disabled{opacity:.45;cursor:not-allowed}
+  @media(max-width:640px){
+    .njere-shell.open{padding:0;align-items:stretch}
+    .njere-panel{width:100%;height:100%;border-radius:0;border:0}
+    .njere-fab{right:14px;bottom:14px}
+  }`;
+  document.head.appendChild(css);
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  var fab = el('button', 'njere-fab');
+  fab.type = 'button';
+  fab.setAttribute('aria-label', 'Open Njere, the Genesis AI assistant');
+  var fabImg = el('img'); fabImg.src = LOGO; fabImg.alt = ''; fabImg.onerror = function(){ this.style.display='none'; };
+  fab.appendChild(fabImg); fab.appendChild(el('span', '', 'Njere'));
+  document.body.appendChild(fab);
+
+  var shell = el('div', 'njere-shell');
+  shell.setAttribute('role', 'dialog');
+  shell.setAttribute('aria-label', 'Njere AI assistant');
+  var panel = el('div', 'njere-panel');
+  var head = el('div', 'njere-head');
+  var headImg = el('img'); headImg.src = LOGO; headImg.alt = ''; headImg.onerror = function(){ this.style.display='none'; };
+  head.appendChild(headImg);
+  var headText = el('div');
+  headText.appendChild(el('div', 'njere-title', 'Njere'));
+  headText.appendChild(el('div', 'njere-sub', 'Genesis AI · Luminan Laboratories'));
+  head.appendChild(headText);
+  var actions = el('div', 'njere-head-actions');
+  var newBtn = el('button', 'njere-hbtn', '+'); newBtn.type = 'button'; newBtn.title = 'New chat'; newBtn.setAttribute('aria-label', 'New chat');
+  var closeBtn = el('button', 'njere-hbtn', '✕'); closeBtn.type = 'button'; closeBtn.title = 'Close'; closeBtn.setAttribute('aria-label', 'Close Njere');
+  actions.appendChild(newBtn); actions.appendChild(closeBtn); head.appendChild(actions);
+  var msgs = el('div', 'njere-msgs');
+  var chips = el('div', 'njere-chips');
+  var foot = el('div', 'njere-foot');
+  var inputWrap = el('div', 'njere-inputwrap');
+  var input = el('textarea', 'njere-input');
+  input.rows = 1;
+  input.placeholder = 'Ask Njere about any Genesis app or screen...';
+  input.maxLength = 2000;
+  input.setAttribute('aria-label', 'Message Njere');
+  var sendBtn = el('button', 'njere-send', '➤'); sendBtn.type = 'button'; sendBtn.disabled = true; sendBtn.setAttribute('aria-label', 'Send message');
+  inputWrap.appendChild(input); inputWrap.appendChild(sendBtn); foot.appendChild(inputWrap);
+  panel.appendChild(head); panel.appendChild(msgs); panel.appendChild(chips); panel.appendChild(foot); shell.appendChild(panel);
+  document.body.appendChild(shell);
+
+  var history = [];
+  var busy = false;
+  var supportMode = false;
+  var supportConvId = null;
+  var supportEmail = '';
+  var supportSince = null;
+  var supportPoll = null;
+
+  function scrollBottom() { msgs.scrollTop = msgs.scrollHeight; }
+  function setBusy(v) { busy = v; sendBtn.disabled = v || !input.value.trim(); input.disabled = v; }
+
+  function addMessage(role, text) {
+    var row = el('div', 'njere-row ' + role);
+    row.appendChild(el('div', 'njere-av', role === 'user' ? 'U' : 'N'));
+    var bubble = el('div', 'njere-bub');
+    bubble.textContent = text || '';
+    row.appendChild(bubble);
+    msgs.appendChild(row);
+    scrollBottom();
+    return row;
+  }
+
+  function addTyping() {
+    var row = el('div', 'njere-row ai'); row.id = 'njereTyping';
+    row.appendChild(el('div', 'njere-av', 'N'));
+    var bubble = el('div', 'njere-bub');
+    var dots = el('div', 'njere-typing');
+    dots.appendChild(el('i')); dots.appendChild(el('i')); dots.appendChild(el('i'));
+    bubble.appendChild(dots); row.appendChild(bubble); msgs.appendChild(row); scrollBottom();
+  }
+  function removeTyping() { var t = document.getElementById('njereTyping'); if (t) t.remove(); }
+
+  function renderChips(list) {
+    chips.innerHTML = '';
+    (list || []).slice(0, 6).forEach(function (s) {
+      var b = el('button', 'njere-chip', s); b.type = 'button';
+      b.addEventListener('click', function () { sendMessage(s); });
+      chips.appendChild(b);
+    });
+  }
+
+  function welcomeMessage() {
+    var intro = {
+      company_portal: "I'm Njere, the Genesis AI assistant. Ask me anything about Genesis POS, business management, features, pricing, hardware, registration or any screen.",
+      supplier_portal: "I'm Njere, the Genesis AI assistant. Ask me anything about the Supplier Portal — login, purchase orders, products, stock, GRVs, users, your profile, or any screen.",
+      order_relay: "I'm Njere, the Genesis AI assistant. Ask me anything about ordering, payment methods, QR menus, or the Order Relay screen.",
+      internal_dashboard: "I'm Njere, the Genesis AI assistant. Ask me anything about the Internal Dashboard — its screens, companies, suppliers, payments, devices, licences and tools.",
+      management: "I'm Njere, the Genesis AI assistant. Ask me anything about the Management App or any Genesis screen — including how to create your account and get started.",
+      pos: "I'm Njere, the Genesis AI assistant. Ask me anything about the POS app, any screen, sales, stock, or your business.",
+    };
+    return intro[CTX] || intro.company_portal;
+  }
+
+  function resetChat() {
+    stopSupportPoll();
+    history = [];
+    supportMode = false; supportConvId = null; supportEmail = ''; supportSince = null;
+    msgs.innerHTML = '';
+    addMessage('ai', welcomeMessage());
+    renderChips(DEFAULT_SUGGESTIONS);
+    input.value = '';
+    autoGrow();
+    sendBtn.disabled = true;
+  }
+
+  function autoGrow() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight || 22, 96) + 'px';
+  }
+
+  function getVisitorEmail() {
+    try { var saved = localStorage.getItem('njere_email'); if (saved) return saved; } catch (e) {}
+    var email = '';
+    try { email = window.prompt('To connect you with Genesis Support, enter your email address:'); } catch (e) {}
+    if (email && email.indexOf('@') > 0) {
+      try { localStorage.setItem('njere_email', email); } catch (e) {}
+      return email.trim();
+    }
+    return '';
+  }
+
+  function stopSupportPoll() { if (supportPoll) { clearInterval(supportPoll); supportPoll = null; } }
+
+  function startSupportPoll() {
+    stopSupportPoll();
+    if (!supportMode || !supportConvId || !supportEmail) return;
+    supportPoll = setInterval(async function () {
+      try {
+        var q = new URLSearchParams({ email: supportEmail, conversation_id: String(supportConvId) });
+        if (supportSince) q.set('since', supportSince);
+        var r = await fetch(SUPPORT_API + '/replies/?' + q.toString());
+        if (!r.ok) return;
+        var d = await r.json();
+        (d.messages || []).forEach(function (m) {
+          supportSince = m.created_at || supportSince;
+          addMessage('ai', m.message);
+        });
+      } catch (e) {}
+    }, 5000);
+  }
+
+  async function enterSupport(originalMessage, existingTicket) {
+    if (existingTicket && existingTicket.conversation_id) {
+      supportMode = true;
+      supportConvId = existingTicket.conversation_id;
+      supportEmail = existingTicket.email || supportEmail || getVisitorEmail();
+      supportSince = new Date().toISOString();
+      addMessage('ai', "You're connected to Genesis Support. Ticket #" + (existingTicket.ticket_id || existingTicket.conversation_id) + " is open — keep typing here to message the team.");
+      startSupportPoll();
+      return;
+    }
+    var email = supportEmail || getVisitorEmail();
+    if (!email) {
+      addMessage('ai', 'I need a valid email to connect you with support. You can also email support@genesiszimbabwe.com or call +263 78 759 2481.');
+      return;
+    }
+    supportEmail = email;
+    try {
+      var r = await fetch(API + '/transfer-support/', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: originalMessage || 'Support requested', email: email, name: 'Portal Visitor', company: CTX, context: CTX }),
+      });
+      var d = await r.json();
+      if (d && d.conversation_id) {
+        supportMode = true; supportConvId = d.conversation_id; supportSince = new Date().toISOString();
+        addMessage('ai', "You're connected to Genesis Support. Ticket #" + (d.ticket_id || d.conversation_id) + " is open — keep typing here to message the team. Our team has been notified.");
+        startSupportPoll();
+      } else {
+        addMessage('ai', 'I could not create a support ticket right now. Please email support@genesiszimbabwe.com or call +263 78 759 2481.');
+      }
+    } catch (e) {
+      addMessage('ai', 'I could not reach support just now. Please email support@genesiszimbabwe.com or call +263 78 759 2481.');
+    }
+  }
+
+  async function sendSupportMessage(text) {
+    try {
+      var r = await fetch(SUPPORT_API + '/send/', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: supportEmail, message: text, name: 'Portal Visitor', conversation_id: supportConvId }),
+      });
+      if (r.ok) {
+        var d = await r.json();
+        if (d && d.conversation_id) supportConvId = d.conversation_id;
+      }
+    } catch (e) {
+      addMessage('ai', "I couldn't send that to support just now. Please try again.");
+    }
+  }
+
+  async function sendMessage(text) {
+    var msg = (text != null ? text : input.value || '').trim();
+    if (!msg || busy) return;
+    input.value = ''; autoGrow(); setBusy(true);
+    addMessage('user', msg);
+    if (supportMode && supportConvId && supportEmail) {
+      await sendSupportMessage(msg);
+      setBusy(false);
+      return;
+    }
+    addTyping();
+    try {
+      var r = await fetch(API + '/chat/', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: msg, context: CTX, current_screen: screenName, history: history.slice(-8),
+        }),
+      });
+      var data = await r.json().catch(function () { return {}; });
+      removeTyping();
+      if (!r.ok) {
+        addMessage('ai', data.error || "I couldn't reach Njere just now. Please try again. If it is urgent, contact support@genesiszimbabwe.com or call +263 78 759 2481.");
+      } else {
+        var reply = data.response || "I'm sorry — I couldn't generate a reply just now. Please try again.";
+        addMessage('ai', reply);
+        history.push({ role: 'user', content: msg });
+        history.push({ role: 'assistant', content: reply });
+        if (Array.isArray(data.suggestions) && data.suggestions.length) renderChips(data.suggestions);
+        if (data.transfer_support || data.intent === 'transfer_to_support') {
+          await enterSupport(msg, data.support_ticket);
+        }
+      }
+    } catch (e) {
+      removeTyping();
+      addMessage('ai', "I had trouble reaching the server just now — it may be offline or busy. Please try again in a moment. If you need urgent help, email support@genesiszimbabwe.com or call +263 78 759 2481.");
+    } finally {
+      setBusy(false);
+      input.focus();
+    }
+  }
+
+  function open() {
+    shell.classList.add('open');
+    if (!msgs.children.length) resetChat();
+    setTimeout(function () { input.focus(); }, 80);
+  }
+  function close() { shell.classList.remove('open'); }
+
+  fab.addEventListener('click', open);
+  closeBtn.addEventListener('click', close);
+  newBtn.addEventListener('click', resetChat);
+  shell.addEventListener('click', function (e) { if (e.target === shell) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && shell.classList.contains('open')) close(); });
+  input.addEventListener('input', function () { autoGrow(); sendBtn.disabled = busy || !input.value.trim(); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!busy && input.value.trim()) sendMessage(); }
+  });
+  sendBtn.addEventListener('click', function () { if (!busy && input.value.trim()) sendMessage(); });
+  window.NjereWidget = { open: open, close: close, reset: resetChat };
+})();
