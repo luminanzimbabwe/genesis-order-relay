@@ -1,4 +1,4 @@
-const CACHE = 'genesis-order-relay-v4';
+const CACHE = 'genesis-order-relay-v5';
 const SHELL = [
   '/',
   '/index.html',

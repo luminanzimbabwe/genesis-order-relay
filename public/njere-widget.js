@@ -62,6 +62,11 @@
   .njere-av{width:26px;height:26px;border-radius:50%;background:#2563EB;color:#fff;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 26px}
   .njere-row.user .njere-av{background:#F59E0B;color:#0A1628}
   .njere-bub{padding:10px 13px;border-radius:15px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+  .njere-bub a{color:#67E8F9;text-decoration:underline;word-break:break-word}
+  .njere-bub a:hover{color:#A5F3FC}
+  .njere-actions{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;background:#0A1628}
+  .njere-action{border:1px solid #60A5FA;background:rgba(37,99,235,.25);color:#BFDBFE;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;text-decoration:none}
+  .njere-action:hover{background:rgba(37,99,235,.45);color:#fff}
   .njere-row.ai .njere-bub{background:#1E293B;color:#F1F5F9;border:1px solid #334155;border-bottom-left-radius:4px}
   .njere-row.user .njere-bub{background:#2563EB;color:#fff;border-bottom-right-radius:4px}
   .njere-chips{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;background:#0A1628}
@@ -140,13 +145,66 @@
   function scrollBottom() { msgs.scrollTop = msgs.scrollHeight; }
   function setBusy(v) { busy = v; sendBtn.disabled = v || !input.value.trim(); input.disabled = v; }
 
-  function addMessage(role, text) {
+  var LINK_RE = /((?:https?:\/\/|www\.)[^\s<>()]+|(?:wa\.me|api\.whatsapp\.com)\/[^\s<>()]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?:\+[0-9][0-9\s\-()]{7,}[0-9]|0[0-9][0-9\s\-()]{7,}[0-9]))/g;
+  var APP_LINKS = {
+    management: 'https://manage.genesiszimbabwe.com/',
+    pos: 'https://pos.genesiszimbabwe.com/',
+    company_portal: 'https://genesiszimbabwe.com/',
+    supplier_portal: 'https://supplier.genesiszimbabwe.com/',
+    order_relay: 'https://genesiszimbabwe.com/order-relay.html',
+    internal_dashboard: 'https://internal.genesiszimbabwe.com/',
+  };
+  function toHref(token) {
+    if (/^https?:\/\//i.test(token)) return token;
+    if (/^www\./i.test(token) || /^wa\.me\//i.test(token) || /^api\.whatsapp\.com\//i.test(token)) return 'https://' + token;
+    if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(token)) return 'mailto:' + token;
+    var phone = token.replace(/[^0-9+]/g, '');
+    if (phone.replace(/[^0-9]/g, '').length >= 9) return 'tel:' + phone;
+    return '';
+  }
+  function linkifyInto(bubble, text) {
+    var value = String(text || '');
+    var last = 0, m;
+    LINK_RE.lastIndex = 0;
+    while ((m = LINK_RE.exec(value)) !== null) {
+      var raw = m[0];
+      var tailMatch = raw.match(/[.,;:!?]+$/);
+      var tail = tailMatch ? tailMatch[0] : '';
+      var token = tail ? raw.slice(0, -tail.length) : raw;
+      var href = toHref(token);
+      if (!href) continue;
+      if (m.index > last) bubble.appendChild(document.createTextNode(value.slice(last, m.index)));
+      var a = document.createElement('a');
+      a.href = href;
+      a.textContent = token;
+      if (/^https?:/i.test(href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      bubble.appendChild(a);
+      if (tail) bubble.appendChild(document.createTextNode(tail));
+      last = m.index + raw.length;
+    }
+    if (last === 0) bubble.textContent = value;
+    else if (last < value.length) bubble.appendChild(document.createTextNode(value.slice(last)));
+  }
+
+  function addMessage(role, text, actions) {
     var row = el('div', 'njere-row ' + role);
     row.appendChild(el('div', 'njere-av', role === 'user' ? 'U' : 'N'));
     var bubble = el('div', 'njere-bub');
-    bubble.textContent = text || '';
+    linkifyInto(bubble, text || '');
     row.appendChild(bubble);
     msgs.appendChild(row);
+    if (role === 'ai' && Array.isArray(actions) && actions.length) {
+      var box = el('div', 'njere-actions');
+      actions.slice(0, 3).forEach(function (action) {
+        var url = action && (action.url || APP_LINKS[action.app]);
+        if (!url) return;
+        var a = el('a', 'njere-action', '↗ ' + (action.label || ('Open ' + (action.title || 'screen'))));
+        a.href = url;
+        if (/^https?:/i.test(url)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+        box.appendChild(a);
+      });
+      if (box.children.length) msgs.appendChild(box);
+    }
     scrollBottom();
     return row;
   }
@@ -303,7 +361,7 @@
         addMessage('ai', data.error || "I couldn't reach Njere just now. Please try again. If it is urgent, contact support@genesiszimbabwe.com or call +263 78 759 2481.");
       } else {
         var reply = data.response || "I'm sorry — I couldn't generate a reply just now. Please try again.";
-        addMessage('ai', reply);
+        addMessage('ai', reply, data.screen_actions || []);
         history.push({ role: 'user', content: msg });
         history.push({ role: 'assistant', content: reply });
         if (Array.isArray(data.suggestions) && data.suggestions.length) renderChips(data.suggestions);
