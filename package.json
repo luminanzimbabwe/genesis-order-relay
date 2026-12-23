@@ -1,6 +1,6 @@
 {
   "name": "genesis-order-relay",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Genesis Order Relay — standalone PWA for customers to find stores and place orders",
   "author": "Genesis Zimbabwe",
   "private": true,

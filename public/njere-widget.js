@@ -155,6 +155,14 @@
   .njere-action:hover{background:rgba(37,99,235,.45);color:#fff}
   .njere-mini-copy{margin-top:6px;display:inline-block;border:0;background:rgba(148,163,184,.16);color:#CBD5E1;font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;font-family:inherit}
   .njere-mini-copy:hover{color:#fff;background:rgba(148,163,184,.3)}
+  .njere-media{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px;padding-right:14px}
+  .njere-media-card{width:calc(50% - 4px);box-sizing:border-box;background:#1E293B;border:1px solid #334155;border-radius:12px;padding:6px}
+  .njere-media-card.video{width:100%}
+  .njere-media-card img{width:100%;height:130px;object-fit:contain;background:#0F172A;border-radius:8px;display:block}
+  .njere-media-card video{width:100%;max-height:240px;background:#000;border-radius:8px;display:block}
+  .njere-media-cap{color:#CBD5E1;font-size:10.5px;font-weight:700;margin-top:5px}
+  .njere-media-dl{display:block;margin-top:5px;padding:5px 7px;text-align:center;border-radius:7px;background:rgba(37,99,235,.3);border:1px solid #60A5FA;color:#DBEAFE;font-size:10.5px;font-weight:800;text-decoration:none}
+  .njere-media-dl:hover{background:rgba(37,99,235,.5);color:#fff}
   .njere-row.ai .njere-bub{background:#1E293B;color:#F1F5F9;border:1px solid #334155;border-bottom-left-radius:4px}
   .njere-row.user .njere-bub{background:#2563EB;color:#fff;border-bottom-right-radius:4px}
   .njere-chips{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;background:#0A1628}
@@ -305,7 +313,7 @@
     return transcript.map(function (m) { return (m.role === 'user' ? 'You' : 'Njere') + ':\n' + m.text; }).join('\n\n');
   }
 
-  function addMessage(role, text, actions) {
+  function addMessage(role, text, actions, media) {
     var row = el('div', 'njere-row ' + role);
     row.appendChild(el('div', 'njere-av', role === 'user' ? 'U' : 'N'));
     var bubble = el('div', 'njere-bub');
@@ -335,6 +343,32 @@
         box.appendChild(a);
       });
       if (box.children.length) msgs.appendChild(box);
+    }
+    if (role === 'ai' && Array.isArray(media) && media.length) {
+      var grid = el('div', 'njere-media');
+      media.forEach(function (item) {
+        if (!item || !item.url) return;
+        var card = el('div', 'njere-media-card' + (item.type === 'video' ? ' video' : ''));
+        if (item.type === 'video') {
+          var v = document.createElement('video');
+          v.controls = true; v.playsInline = true; v.preload = 'metadata';
+          if (item.poster) v.poster = item.poster;
+          var src = document.createElement('source'); src.src = item.url; src.type = 'video/mp4';
+          v.appendChild(src); card.appendChild(v);
+        } else {
+          var img = document.createElement('img');
+          img.src = item.url; img.alt = item.alt || item.title || 'Genesis POS device'; img.loading = 'lazy';
+          card.appendChild(img);
+        }
+        card.appendChild(el('div', 'njere-media-cap', item.title || 'Genesis POS device'));
+        var dl = el('a', 'njere-media-dl', item.type === 'video' ? '⬇ Download video' : '⬇ Download photo');
+        dl.href = item.url;
+        if (item.filename) dl.setAttribute('download', item.filename);
+        dl.target = '_blank'; dl.rel = 'noopener noreferrer';
+        card.appendChild(dl);
+        grid.appendChild(card);
+      });
+      if (grid.children.length) msgs.appendChild(grid);
     }
     scrollBottom();
     return row;
@@ -506,7 +540,7 @@
         addMessage('ai', data.error || "I couldn't reach Njere just now. Please try again. If it is urgent, contact support@genesiszimbabwe.com or call +263 78 759 2481.");
       } else {
         var reply = data.response || "I'm sorry — I couldn't generate a reply just now. Please try again.";
-        addMessage('ai', reply, data.screen_actions || []);
+        addMessage('ai', reply, data.screen_actions || [], data.media || []);
         history.push({ role: 'user', content: msg });
         history.push({ role: 'assistant', content: reply });
         if (Array.isArray(data.suggestions) && data.suggestions.length) renderChips(data.suggestions);
