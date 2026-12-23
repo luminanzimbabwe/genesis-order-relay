@@ -153,6 +153,8 @@
   .njere-actions{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;background:#0A1628}
   .njere-action{border:1px solid #60A5FA;background:rgba(37,99,235,.25);color:#BFDBFE;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;text-decoration:none}
   .njere-action:hover{background:rgba(37,99,235,.45);color:#fff}
+  .njere-mini-copy{margin-top:6px;display:inline-block;border:0;background:rgba(148,163,184,.16);color:#CBD5E1;font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;font-family:inherit}
+  .njere-mini-copy:hover{color:#fff;background:rgba(148,163,184,.3)}
   .njere-row.ai .njere-bub{background:#1E293B;color:#F1F5F9;border:1px solid #334155;border-bottom-left-radius:4px}
   .njere-row.user .njere-bub{background:#2563EB;color:#fff;border-bottom-right-radius:4px}
   .njere-chips{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px 8px;background:#0A1628}
@@ -203,9 +205,11 @@
   headText.appendChild(el('div', 'njere-sub', 'Genesis AI · Luminan Laboratories'));
   head.appendChild(headText);
   var actions = el('div', 'njere-head-actions');
+  var copyAllBtn = el('button', 'njere-hbtn', '⧉'); copyAllBtn.type = 'button'; copyAllBtn.title = 'Copy whole chat'; copyAllBtn.setAttribute('aria-label', 'Copy whole chat');
+  var exportBtn = el('button', 'njere-hbtn', '⬇'); exportBtn.type = 'button'; exportBtn.title = 'Export chat as text'; exportBtn.setAttribute('aria-label', 'Export chat as text');
   var newBtn = el('button', 'njere-hbtn', '+'); newBtn.type = 'button'; newBtn.title = 'New chat'; newBtn.setAttribute('aria-label', 'New chat');
   var closeBtn = el('button', 'njere-hbtn', '✕'); closeBtn.type = 'button'; closeBtn.title = 'Close'; closeBtn.setAttribute('aria-label', 'Close Njere');
-  actions.appendChild(newBtn); actions.appendChild(closeBtn); head.appendChild(actions);
+  actions.appendChild(copyAllBtn); actions.appendChild(exportBtn); actions.appendChild(newBtn); actions.appendChild(closeBtn); head.appendChild(actions);
   var msgs = el('div', 'njere-msgs');
   var chips = el('div', 'njere-chips');
   var foot = el('div', 'njere-foot');
@@ -221,6 +225,7 @@
   document.body.appendChild(shell);
 
   var history = [];
+  var transcript = [];
   var busy = false;
   var supportMode = false;
   var supportConvId = null;
@@ -272,11 +277,51 @@
     else if (last < value.length) bubble.appendChild(document.createTextNode(value.slice(last)));
   }
 
+  function copyToClipboard(value) {
+    var text = String(value == null ? '' : value);
+    if (!text) return Promise.resolve(false);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return legacyCopy(text); });
+      }
+    } catch (e) {}
+    return Promise.resolve(legacyCopy(text));
+  }
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      var ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e) { return false; }
+  }
+  function flashButton(btn, label) {
+    if (!btn) return;
+    var old = btn.textContent;
+    btn.textContent = label || 'Copied';
+    setTimeout(function () { try { btn.textContent = old; } catch (e) {} }, 1500);
+  }
+  function transcriptText() {
+    return transcript.map(function (m) { return (m.role === 'user' ? 'You' : 'Njere') + ':\n' + m.text; }).join('\n\n');
+  }
+
   function addMessage(role, text, actions) {
     var row = el('div', 'njere-row ' + role);
     row.appendChild(el('div', 'njere-av', role === 'user' ? 'U' : 'N'));
     var bubble = el('div', 'njere-bub');
     linkifyInto(bubble, text || '');
+    if (text) {
+      var copyBtn = el('button', 'njere-mini-copy', '📋 Copy');
+      copyBtn.type = 'button';
+      copyBtn.setAttribute('aria-label', 'Copy this message');
+      copyBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        copyToClipboard(text).then(function (ok) { if (ok) flashButton(copyBtn, 'Copied ✓'); });
+      });
+      bubble.appendChild(document.createElement('br'));
+      bubble.appendChild(copyBtn);
+      transcript.push({ role: role, text: String(text) });
+    }
     row.appendChild(bubble);
     msgs.appendChild(row);
     if (role === 'ai' && Array.isArray(actions) && actions.length) {
@@ -329,6 +374,7 @@
   function resetChat() {
     stopSupportPoll();
     history = [];
+    transcript = [];
     supportMode = false; supportConvId = null; supportEmail = ''; supportSince = null;
     msgs.innerHTML = '';
     addMessage('ai', welcomeMessage());
@@ -486,6 +532,24 @@
 
   fab.addEventListener('click', open);
   closeBtn.addEventListener('click', close);
+  copyAllBtn.addEventListener('click', function () {
+    copyToClipboard(transcriptText()).then(function (ok) { if (ok) flashButton(copyAllBtn, '✓'); });
+  });
+  exportBtn.addEventListener('click', function () {
+    var text = transcriptText();
+    if (!text) return;
+    try {
+      var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = 'njere-chat-' + new Date().toISOString().slice(0, 10) + '.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
+      flashButton(exportBtn, '✓');
+    } catch (e) {
+      copyToClipboard(text).then(function (ok) { if (ok) flashButton(exportBtn, '✓'); });
+    }
+  });
   newBtn.addEventListener('click', resetChat);
   shell.addEventListener('click', function (e) { if (e.target === shell) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && shell.classList.contains('open')) close(); });
