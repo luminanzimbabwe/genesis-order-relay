@@ -101,9 +101,7 @@
     .or-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .or-success { text-align: center; padding: 30px; }
     .or-success h2 { color: #43e97b; margin-bottom: 8px; }
-    /* AI Assistant */
-    .or-ai-toggle { position: fixed; bottom: 24px; right: 24px; width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; border: none; font-size: 24px; cursor: pointer; box-shadow: 0 8px 24px rgba(102,126,234,0.3); z-index: 100; }
-    .or-ai-toggle:hover { transform: scale(1.05); }
+    /* Shared floating panel styles (used by Order Updates notification panel) */
     .or-ai-panel { position: fixed; bottom: 90px; right: 24px; width: 360px; max-height: 480px; background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.15); display: none; flex-direction: column; z-index: 100; overflow: hidden; }
     .or-ai-panel.open { display: flex; }
     .or-ai-header { padding: 14px 16px; background: linear-gradient(135deg, #667eea, #764ba2); color: #fff; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
@@ -112,9 +110,6 @@
     .or-ai-msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; font-size: 13px; line-height: 1.5; }
     .or-ai-msg.bot { background: #f3f4f6; align-self: flex-start; }
     .or-ai-msg.user { background: #667eea; color: #fff; align-self: flex-end; }
-    .or-ai-inputs { display: flex; padding: 10px; border-top: 1px solid #e5e7eb; gap: 8px; }
-    .or-ai-inputs input { flex: 1; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 13px; font-family: inherit; }
-    .or-ai-inputs button { padding: 10px 16px; background: #667eea; color: #fff; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
     /* Product search inside branch */
     .or-prod-search { margin-bottom: 10px; }
     .or-prod-search input { width: 100%; padding: 10px 14px; border: 2px solid #e5e7eb; border-radius: 8px; font-size: 13px; font-family: inherit; }
@@ -136,9 +131,6 @@
   </style>
 </head>
 <body>
-  <!-- PWA install FAB (always visible) -->
-  <div id="pwaFab" onclick="installApp()" style="position:fixed;bottom:24px;right:24px;width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;border:none;font-size:26px;cursor:pointer;z-index:99999;box-shadow:0 6px 20px rgba(102,126,234,0.5);display:none;align-items:center;justify-content:center;user-select:none;" title="Install App">📲</div>
-  <script>if (!window.matchMedia('(display-mode: standalone)').matches) document.getElementById('pwaFab').style.display = 'flex';</script>
   <div class="or-header">
     <h1>📦 Order Relay</h1>
     <p>Find stores near you, browse products, and place your order — we'll have it ready when you arrive</p>
@@ -249,21 +241,6 @@
     </div>
   </div>
 
-  <!-- AI Assistant -->
-  <button class="or-ai-toggle" id="aiToggle" onclick="toggleAI()">🤖</button>
-  <div class="or-ai-panel" id="aiPanel">
-    <div class="or-ai-header">
-      <span>🤖 Order Relay Assistant</span>
-      <button onclick="toggleAI()">✕</button>
-    </div>
-    <div class="or-ai-msgs" id="aiMessages">
-      <div class="or-ai-msg bot">Hi! I can help you find stores, products, or place orders. What are you looking for?</div>
-    </div>
-    <div class="or-ai-inputs">
-      <input type="text" id="aiInput" placeholder="Ask me anything..." onkeydown="if(event.key==='Enter')askAI()">
-      <button onclick="askAI()">Send</button>
-    </div>
-  </div>
 
   <script>
     // ─── API BASE ─────────────────────────────────────────────────────────────
@@ -315,63 +292,6 @@
     // Register Service Worker for push notifications
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js');
-    }
-
-    // PWA Install — always-visible FAB
-    let deferredPrompt = null;
-
-    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; });
-    window.addEventListener('appinstalled', () => {
-      const f = document.getElementById('pwaFab');
-      if (f) f.style.display = 'none';
-      const m = document.createElement('div');
-      m.style.cssText = 'position:fixed;bottom:20px;left:16px;right:16px;text-align:center;padding:14px;font-weight:700;background:#43e97b;color:#1a1a2e;border-radius:12px;z-index:99999;max-width:400px;margin:0 auto;';
-      m.textContent = '✅ Installed! Open from your home screen.';
-      document.body.appendChild(m);
-      setTimeout(() => m.remove(), 5000);
-    });
-
-    function installApp() {
-      if (deferredPrompt) {
-        deferredPrompt.prompt();
-        deferredPrompt.userChoice.then(({ outcome }) => {
-          if (outcome === 'accepted') {
-            const f = document.getElementById('pwaFab');
-            if (f) f.style.display = 'none';
-          }
-        });
-        deferredPrompt = null;
-      } else {
-        showManualInstall();
-      }
-    }
-
-    function showManualInstall() {
-      const existing = document.getElementById('pwaManualBox');
-      if (existing) { existing.remove(); return; }
-      const box = document.createElement('div');
-      box.id = 'pwaManualBox';
-      box.style.cssText = 'position:fixed;bottom:80px;right:24px;background:#1e293b;color:#fff;border-radius:16px;padding:20px;z-index:99999;box-shadow:0 10px 40px rgba(0,0,0,0.5);max-width:320px;';
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      box.innerHTML = isIOS ? `
-        <div style="font-weight:800;font-size:15px;margin-bottom:12px;">📲 Install on iPhone/iPad</div>
-        <div style="font-size:13px;color:#cbd5e1;line-height:1.8;">
-          1. Tap Share <span style="font-size:20px;">📤</span><br>
-          2. Scroll down<br>
-          3. Tap <b>"Add to Home Screen"</b><br>
-          4. Tap <b>"Add"</b>
-        </div>
-        <button onclick="this.parentElement.remove()" style="margin-top:14px;padding:10px;background:#667eea;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;width:100%;">Got it ✕</button>
-      ` : `
-        <div style="font-weight:800;font-size:15px;margin-bottom:12px;">📲 Install on Android</div>
-        <div style="font-size:13px;color:#cbd5e1;line-height:1.8;">
-          1. Tap Chrome menu <span style="font-size:18px;">⋮</span><br>
-          2. Tap <b>"Add to Home Screen"</b><br>
-          3. Tap <b>"Add"</b>
-        </div>
-        <button onclick="this.parentElement.remove()" style="margin-top:14px;padding:10px;background:#667eea;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;width:100%;">Got it ✕</button>
-      `;
-      document.body.appendChild(box);
     }
 
     // Play notification sound using AudioContext
@@ -899,50 +819,6 @@
       backToCompanies();
     }
 
-    // --- AI ASSISTANT ---
-    function toggleAI() {
-      const p = document.getElementById('aiPanel');
-      p.classList.toggle('open');
-    }
-
-    function askAI() {
-      const input = document.getElementById('aiInput');
-      const q = input.value.trim();
-      if (!q) return;
-      const msgs = document.getElementById('aiMessages');
-      msgs.innerHTML += `<div class="or-ai-msg user">${escapeHtml(q)}</div>`;
-
-      const lower = q.toLowerCase();
-      let reply = '';
-
-      if (lower.includes('store') || lower.includes('company') || lower.includes('shop')) {
-        const names = companies.map(c => c.name).join(', ');
-        reply = `We have ${companies.length} stores: ${names}. You can search by name or location above!`;
-      } else if (lower.includes('branch') || lower.includes('location') || lower.includes('near')) {
-        if (userLocation) reply = 'We detected your location! Stores near you will show distance. Click a store to see branches.';
-        else reply = 'Allow location access to find stores near you, or search by city/area name above.';
-      } else if (lower.includes('product') || lower.includes('buy') || lower.includes('order')) {
-        reply = 'First select a branch from any store above, then browse products and add to your cart!';
-      } else if (lower.includes('how') || lower.includes('help') || lower.includes('what')) {
-        reply = 'Search for a store above, select a branch, pick products, enter your name, and send the order. The store will prepare it for pickup!';
-      } else if (lower.includes('price') || lower.includes('cost') || lower.includes('pay')) {
-        reply = 'Prices are shown in USD on each product. Payment is handled at the store when you pick up.';
-      } else if (lower.includes('hello') || lower.includes('hi')) {
-        reply = 'Hello! 👋 How can I help you today? Try searching for a store or asking about products.';
-      } else {
-        reply = `I'm not sure about "${q}". Try asking about stores, branches, products, or how ordering works!`;
-      }
-
-      setTimeout(() => {
-        msgs.innerHTML += `<div class="or-ai-msg bot">${reply}</div>`;
-        msgs.scrollTop = msgs.scrollHeight;
-      }, 400);
-      input.value = '';
-      msgs.scrollTop = msgs.scrollHeight;
-    }
-
-    function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
-
     // --- NOTIFICATION BELL ---
     const NOTIF_KEY = 'genesis_order_relay_orders';
 
@@ -1119,9 +995,8 @@
     };
     init();
   </script>
-<script src="pwa-install-prompt.js"></script>
 <!-- Njere AI assistant -->
 <script>window.GENESIS_AI_CONTEXT='order_relay';window.GENESIS_AI_SCREEN=document.title||"";</script>
-<script src="/njere-widget.js?v=6" defer></script>
+<script src="/njere-widget.js?v=8" defer></script>
 </body>
 </html>
