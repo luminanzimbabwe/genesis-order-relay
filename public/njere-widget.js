@@ -80,6 +80,18 @@
       if (query[k]) selectedEntity[k] = query[k];
     });
     var liveScreen = currentScreenName();
+    var network = { source: 'browser' };
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') network.online = navigator.onLine;
+      var conn = typeof navigator !== 'undefined' ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection) : null;
+      if (conn) {
+        if (conn.effectiveType) network.effective_type = conn.effectiveType;
+        if (conn.type) network.type = conn.type;
+        if (typeof conn.downlink === 'number') network.downlink_mbps = conn.downlink;
+        if (typeof conn.rtt === 'number') network.rtt_ms = conn.rtt;
+        if (typeof conn.saveData === 'boolean') network.save_data = conn.saveData;
+      }
+    } catch (e) {}
     var ctx = {
       app: CTX,
       current_screen: liveScreen,
@@ -92,7 +104,8 @@
       selected_branch_id: branchId || null,
       filters: query,
       selected_entity: selectedEntity,
-      recent_activity: []
+      recent_activity: [],
+      network: network
     };
     if (window.GENESIS_AI_APP_CONTEXT && typeof window.GENESIS_AI_APP_CONTEXT === 'object') {
       try {
