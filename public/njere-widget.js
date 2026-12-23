@@ -24,11 +24,84 @@
     return 'company_portal';
   }
   var CTX = detectContext();
-  var screenName = window.GENESIS_AI_SCREEN || document.title || '';
   if (CTX === 'company_portal' && /genesis-zenith|chat\.html/i.test(window.location.pathname)) {
     // standalone AI page still uses the public company-portal assistant
     CTX = 'company_portal';
   }
+
+  function currentScreenName() {
+    if (window.GENESIS_AI_SCREEN) return window.GENESIS_AI_SCREEN;
+    try {
+      if (typeof currentScreen === 'string' && currentScreen) return currentScreen;
+    } catch (e) {}
+    var active = document.querySelector('.nav-item.active[data-page], .sidebar-nav .active[data-page], .nav-item.active');
+    if (active) {
+      var page = active.getAttribute('data-page');
+      if (page) return page;
+      var label = (active.textContent || '').replace(/\s+/g, ' ').trim();
+      if (label) return label.slice(0, 80);
+    }
+    var path = window.location.pathname || '';
+    var heading = document.querySelector('h1, h2, .page-title');
+    var title = heading ? (heading.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    if (CTX === 'company_portal' || CTX === 'order_relay' || CTX === 'supplier_portal') {
+      return path || title || (document.title || '');
+    }
+    return title || path || (document.title || '');
+  }
+
+  function currentScreenLabel() {
+    var active = document.querySelector('.nav-item.active, .sidebar-nav .active');
+    if (active) {
+      var label = (active.textContent || '').replace(/\s+/g, ' ').trim();
+      if (label) return label.slice(0, 100);
+    }
+    var heading = document.querySelector('h1, h2, .page-title');
+    if (heading) {
+      var text = (heading.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) return text.slice(0, 100);
+    }
+    return (document.title || '').slice(0, 100);
+  }
+
+  function appContextForRequest() {
+    var path = window.location.pathname || '';
+    var query = {};
+    try {
+      var sp = new URLSearchParams(window.location.search || '');
+      var allowed = ['branch_id', 'branch', 'company_id', 'company', 'business', 'supplier_id', 'order_id', 'table', 'period', 'status', 'search', 'q'];
+      allowed.forEach(function (k) { if (sp.get(k)) query[k] = String(sp.get(k)).slice(0, 100); });
+    } catch (e) {}
+    var selectedBranch = null;
+    var branchId = query.branch_id || '';
+    if (branchId) selectedBranch = { id: branchId, name: query.branch || '' };
+    var selectedEntity = {};
+    ['company_id', 'company', 'business', 'supplier_id', 'order_id', 'table'].forEach(function (k) {
+      if (query[k]) selectedEntity[k] = query[k];
+    });
+    var liveScreen = currentScreenName();
+    var ctx = {
+      app: CTX,
+      current_screen: liveScreen,
+      screen_label: currentScreenLabel(),
+      page_path: path,
+      platform: 'web',
+      client_time: new Date().toISOString(),
+      client_timezone: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })(),
+      selected_branch: selectedBranch,
+      selected_branch_id: branchId || null,
+      filters: query,
+      selected_entity: selectedEntity,
+      recent_activity: []
+    };
+    if (window.GENESIS_AI_APP_CONTEXT && typeof window.GENESIS_AI_APP_CONTEXT === 'object') {
+      try {
+        Object.keys(window.GENESIS_AI_APP_CONTEXT).forEach(function (k) { ctx[k] = window.GENESIS_AI_APP_CONTEXT[k]; });
+      } catch (e) {}
+    }
+    return ctx;
+  }
+  var screenName = currentScreenName();
 
   var SUGGESTIONS = {
     company_portal: ['What is Genesis?', 'How much does it cost?', 'How do I register my business?', 'What features does it have?'],
@@ -349,12 +422,25 @@
     }
     addTyping();
     try {
-      var r = await fetch(API + '/chat/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: msg, context: CTX, current_screen: screenName, history: history.slice(-8),
-        }),
+      var liveContext = appContextForRequest();
+      var liveScreen = liveContext.current_screen || currentScreenName();
+      screenName = liveScreen;
+      var headers = { 'Content-Type': 'application/json' };
+      var internalStaffToken = null;
+      if (CTX === 'internal_dashboard') {
+        try { internalStaffToken = window.localStorage && localStorage.getItem('genesis_staff_token'); } catch (e) {}
+        if (internalStaffToken) headers['Authorization'] = 'Token ' + internalStaffToken;
+      }
+      var requestBody = JSON.stringify({
+        message: msg, context: CTX, current_screen: liveScreen, history: history.slice(-8),
+        app_context: liveContext,
       });
+      var r = await fetch(API + '/chat/', { method: 'POST', headers: headers, body: requestBody });
+      if (r.status === 401 && internalStaffToken) {
+        // Staff token expired: fall back to the public guide session.
+        delete headers['Authorization'];
+        r = await fetch(API + '/chat/', { method: 'POST', headers: headers, body: requestBody });
+      }
       var data = await r.json().catch(function () { return {}; });
       removeTyping();
       if (!r.ok) {
