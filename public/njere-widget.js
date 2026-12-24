@@ -106,7 +106,8 @@
       selected_entity: selectedEntity,
       recent_activity: [],
       network: network,
-      pwa: currentPwaContext()
+      pwa: currentPwaContext(),
+      language: UI_LANG
     };
     if (window.GENESIS_AI_APP_CONTEXT && typeof window.GENESIS_AI_APP_CONTEXT === 'object') {
       try {
@@ -116,6 +117,16 @@
     return ctx;
   }
   var screenName = currentScreenName();
+
+  function getLang() { try { return (window.localStorage && window.localStorage.getItem('njere_language')) || 'en'; } catch (e) { return 'en'; } }
+  function setLang(v) { try { if (window.localStorage) window.localStorage.setItem('njere_language', v); } catch (e) {} }
+  var UI_LANG = getLang();
+  var WIDGET_TEXT = {
+    en: { placeholder: 'Ask Njere about any Genesis app or screen...', listen: '🔊 Listen', welcome: "I'm Njere, the Genesis AI assistant. Ask me anything about Genesis POS, business management, features, pricing, hardware, registration or any screen." },
+    sn: { placeholder: 'Bvunza Njere nezvemutambo weGenesis...', listen: '🔊 Teerera', welcome: "Ndini Njere, mubatsiri weGenesis AI. Bvunza chero chinhu pamusoro peGenesis POS, bhizinesi, mari, kana chero chikamu." },
+    nd: { placeholder: 'Buza uNjere ngomdlalo weGenesis...', listen: '🔊 Lalela', welcome: "NginguNjere, umsizi weGenesis AI. Buza noma yini ngeGenesis POS, ibhizinisi, intengo, noma isikrini." }
+  };
+  function uiText(key) { var l = WIDGET_TEXT[UI_LANG] || WIDGET_TEXT.en; return l[key] || WIDGET_TEXT.en[key] || ''; }
 
   function detectPwaContext() {
     var hasWindow = typeof window !== 'undefined';
@@ -263,6 +274,8 @@
   .njere-input::placeholder{color:#64748B}
   .njere-send{width:34px;height:34px;border-radius:50%;border:0;background:#2563EB;color:#fff;font-size:15px;cursor:pointer;flex:0 0 34px}
   .njere-send:disabled{opacity:.45;cursor:not-allowed}
+  .njere-lang-btn{border:0;background:#0F172A;color:#67E8F9;cursor:pointer;font-size:10px;font-weight:900;padding:6px 7px;border-radius:8px;font-family:inherit}
+  .njere-speak-btn{margin-top:6px;margin-right:5px;border:1px solid #60A5FA;background:rgba(96,165,250,.18);color:#BFDBFE;border-radius:8px;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;font-family:inherit}
   .njere-pwa-btn{margin-top:7px;border:0;border-radius:9px;background:#0D9488;color:#fff;font-size:11.5px;font-weight:800;padding:8px 11px;cursor:pointer;font-family:inherit}
   .njere-pwa-btn:hover{background:#0F766E}
   .njere-pwa-btn:disabled{opacity:.75;cursor:default}
@@ -320,18 +333,19 @@
   headText.appendChild(el('div', 'njere-sub', 'Genesis AI · Luminan Laboratories'));
   head.appendChild(headText);
   var actions = el('div', 'njere-head-actions');
+  var langBtn = el('button', 'njere-lang-btn', UI_LANG.toUpperCase()); langBtn.type = 'button'; langBtn.title = 'Change language'; langBtn.setAttribute('aria-label', 'Change language');
   var copyAllBtn = el('button', 'njere-hbtn', '⧉'); copyAllBtn.type = 'button'; copyAllBtn.title = 'Copy whole chat'; copyAllBtn.setAttribute('aria-label', 'Copy whole chat');
   var exportBtn = el('button', 'njere-hbtn', '⬇'); exportBtn.type = 'button'; exportBtn.title = 'Export chat as text'; exportBtn.setAttribute('aria-label', 'Export chat as text');
   var newBtn = el('button', 'njere-hbtn', '+'); newBtn.type = 'button'; newBtn.title = 'New chat'; newBtn.setAttribute('aria-label', 'New chat');
   var closeBtn = el('button', 'njere-hbtn', '✕'); closeBtn.type = 'button'; closeBtn.title = 'Close'; closeBtn.setAttribute('aria-label', 'Close Njere');
-  actions.appendChild(copyAllBtn); actions.appendChild(exportBtn); actions.appendChild(newBtn); actions.appendChild(closeBtn); head.appendChild(actions);
+  actions.appendChild(langBtn); actions.appendChild(copyAllBtn); actions.appendChild(exportBtn); actions.appendChild(newBtn); actions.appendChild(closeBtn); head.appendChild(actions);
   var msgs = el('div', 'njere-msgs');
   var chips = el('div', 'njere-chips');
   var foot = el('div', 'njere-foot');
   var inputWrap = el('div', 'njere-inputwrap');
   var input = el('textarea', 'njere-input');
   input.rows = 1;
-  input.placeholder = 'Ask Njere about any Genesis app or screen...';
+  input.placeholder = uiText('placeholder');
   input.maxLength = 2000;
   input.setAttribute('aria-label', 'Message Njere');
   var sendBtn = el('button', 'njere-send', '➤'); sendBtn.type = 'button'; sendBtn.disabled = true; sendBtn.setAttribute('aria-label', 'Send message');
@@ -420,6 +434,17 @@
     return transcript.map(function (m) { return (m.role === 'user' ? 'You' : 'Njere') + ':\n' + m.text; }).join('\n\n');
   }
 
+  function speakText(text) {
+    try {
+      if (!window.speechSynthesis) return;
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(text || '').replace(/https?:\/\/\S+/g, 'link').slice(0, 3500));
+      var lower = String(text || '').toLowerCase();
+      u.lang = UI_LANG === 'sn' || /mhoro|ndinoda|sei|shona/.test(lower) ? 'sn-ZW' : (UI_LANG === 'nd' || /sawubona|ngiyabonga|ngicela|ndebele/.test(lower) ? 'nd-ZW' : 'en-US');
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
   function addMessage(role, text, actions, media, pwaInstall) {
     var row = el('div', 'njere-row ' + role);
     row.appendChild(el('div', 'njere-av', role === 'user' ? 'U' : 'N'));
@@ -435,6 +460,12 @@
       });
       bubble.appendChild(document.createElement('br'));
       bubble.appendChild(copyBtn);
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        var spk = el('button', 'njere-speak-btn', uiText('listen'));
+        spk.type = 'button';
+        spk.addEventListener('click', function (ev) { ev.stopPropagation(); speakText(text); });
+        bubble.appendChild(spk);
+      }
       transcript.push({ role: role, text: String(text) });
     }
     if (role === 'ai' && pwaInstall) {
@@ -641,6 +672,7 @@
       management: "I'm Njere, the Genesis AI assistant. Ask me anything about the Management App or any Genesis screen — including how to create your account and get started.",
       pos: "I'm Njere, the Genesis AI assistant. Ask me anything about the POS app, any screen, sales, stock, or your business.",
     };
+    if (UI_LANG !== 'en' && CTX === 'company_portal') return uiText('welcome');
     return intro[CTX] || intro.company_portal;
   }
 
@@ -829,6 +861,15 @@
       copyToClipboard(text).then(function (ok) { if (ok) flashButton(exportBtn, '✓'); });
     }
   });
+  langBtn.addEventListener('click', function () {
+    var order = ['en', 'sn', 'nd'];
+    UI_LANG = order[(order.indexOf(UI_LANG) + 1) % order.length];
+    setLang(UI_LANG);
+    langBtn.textContent = UI_LANG.toUpperCase();
+    input.placeholder = uiText('placeholder');
+    addMessage('ai', UI_LANG === 'sn' ? 'Ndichapindura neShona kubva zvino.' : UI_LANG === 'nd' ? 'Ngizaphendula ngesiNdebele kusukela manje.' : 'I will reply in English from now on.');
+  });
+
   newBtn.addEventListener('click', resetChat);
   shell.addEventListener('click', function (e) { if (e.target === shell) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && shell.classList.contains('open')) close(); });
